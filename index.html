@@ -130,10 +130,23 @@ dialog::backdrop{background:rgba(23,33,43,.35)}
   .row .field:first-child{grid-column:1/-1}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Navigation entre les deux espaces */
+.app-tabs{display:flex;align-items:center;gap:6px;margin-bottom:20px;position:relative;z-index:5}
+.app-tabs .btn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.app-panel[hidden]{display:none!important}
+#habitsPanel{border-radius:12px;overflow:hidden;background:#101114}
+#habitsFrame{display:block;width:100%;height:calc(100vh - 110px);height:calc(100dvh - 110px);min-height:320px;border:0;background:#101114}
+.wrap.habits-active{max-width:1510px;padding-bottom:16px}
+@media(max-width:760px){.app-tabs{margin-bottom:12px}.wrap.habits-active{padding:12px 8px 8px}.wrap.habits-active .app-tabs{padding:0 6px}#habitsFrame{height:calc(100dvh - 74px)}}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="appWrap">
+  <nav class="app-tabs" aria-label="Espaces de Planning ME4">
+    <button class="btn" type="button" id="tabPlanning" aria-pressed="true" aria-controls="planningPanel">Planning</button>
+    <button class="btn" type="button" id="tabHabits" aria-pressed="false" aria-controls="habitsPanel">Habitudes</button>
+  </nav>
+  <div class="app-panel" id="planningPanel">
   <header>
     <div>
       <p class="brand">Planning ME4, groupe G4.3</p>
@@ -164,6 +177,10 @@ dialog::backdrop{background:rgba(23,33,43,.35)}
       <label class="chk"><input type="checkbox" id="showHidden"> Voir les masqués</label>
     </div>
   </footer>
+  </div>
+  <section class="app-panel" id="habitsPanel" aria-label="MOMENTUM — suivi des habitudes" hidden>
+    <iframe id="habitsFrame" title="MOMENTUM — suivi des habitudes" data-src="./habit_tracker.html"></iframe>
+  </section>
 </div>
 
 <dialog id="dlg"></dialog>
@@ -438,7 +455,7 @@ $("#sync").onclick = async () => {
   await load(); loadSync();
 };
 document.addEventListener("keydown", ev => {
-  if(dlg.open || ev.target.matches("input,textarea")) return;
+  if($("#planningPanel").hidden || dlg.open || ev.target.matches("input,textarea")) return;
   if(ev.key==="ArrowLeft") $("#prev").click();
   if(ev.key==="ArrowRight") $("#nextw").click();
 });
@@ -446,6 +463,28 @@ document.addEventListener("keydown", ev => {
 sb.channel("events").on("postgres_changes",{event:"*",schema:"public",table:"events"},()=>load()).subscribe();
 setInterval(()=>{ render(); loadSync(); }, 60000);
 load(); loadSync();
+</script>
+<script>
+(function(){
+  const planning=document.getElementById("planningPanel"), habits=document.getElementById("habitsPanel");
+  const a=document.getElementById("tabPlanning"), b=document.getElementById("tabHabits");
+  const frame=document.getElementById("habitsFrame"), wrap=document.getElementById("appWrap");
+  function show(habit){
+    planning.hidden=habit;habits.hidden=!habit;
+    a.setAttribute("aria-pressed",String(!habit));b.setAttribute("aria-pressed",String(habit));
+    wrap.classList.toggle("habits-active",habit);
+    if(habit&&!frame.hasAttribute("src"))frame.src=frame.dataset.src;
+  }
+  function select(habit){
+    const hash=habit?"#habitudes":"#planning";
+    if(location.hash!==hash)location.hash=hash;
+    show(habit);
+  }
+  a.addEventListener("click",()=>select(false));
+  b.addEventListener("click",()=>select(true));
+  window.addEventListener("hashchange",()=>show(location.hash==="#habitudes"));
+  show(location.hash==="#habitudes");
+})();
 </script>
 </body>
 </html>
