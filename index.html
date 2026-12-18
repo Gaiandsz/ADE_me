@@ -45,7 +45,8 @@ h1{margin:0;font-weight:800;font-variation-settings:"wdth" 125;font-size:clamp(3
 
 /* Grille semaine */
 .board{background:var(--sheet);border:1px solid var(--grid);border-radius:10px;overflow:hidden}
-.week{display:grid;grid-template-columns:52px repeat(var(--days),minmax(0,1fr))}
+.board{overflow-x:auto}
+.week{min-width:780px;display:grid;grid-template-columns:52px repeat(var(--days),minmax(0,1fr))}
 .dayhead{position:sticky;top:0;z-index:3;background:var(--sheet);border-bottom:1px solid var(--grid);border-left:1px solid var(--grid);padding:10px 10px 9px}
 .dayhead .dn{font-size:13px;color:var(--muted);text-transform:capitalize}
 .dayhead .dd{font-size:22px;font-weight:700;font-variation-settings:"wdth" 118;line-height:1.1}
@@ -273,8 +274,7 @@ function layoutDay(list){
 
 function renderWeek(){
   const evs = weekEvents();
-  const hasWeekend = evs.some(e => [0,6].includes(e.s.getDay()));
-  const nDays = hasWeekend ? 7 : 5;
+  const nDays = 7;
   let minH = 8, maxH = 18;
   evs.forEach(e => { minH = Math.min(minH, e.s.getHours()); maxH = Math.max(maxH, e.e.getHours() + (e.e.getMinutes()?1:0)); });
   const H = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hour"));
@@ -306,23 +306,20 @@ function renderWeek(){
 
 function renderList(){
   const evs = weekEvents();
-  if(!evs.length){
-    $("#board").innerHTML = `<div class="empty"><b>Rien cette semaine.</b>Passe à la semaine suivante ou ajoute un événement.</div>`; return;
-  }
   const today = dayKey(new Date());
   let html = `<div class="list">`;
   for(let i=0;i<7;i++){
     const d = addDays(weekStart,i), k = dayKey(d);
     const dayEvs = evs.filter(e => dayKey(e.s)===k);
-    if(!dayEvs.length) continue;
     html += `<section class="day ${k===today?"today":""}"><div class="lbl"><b>${d.getDate()}</b>${fmtDay.format(d)}</div><div class="items">`;
+    if(!dayEvs.length) html += '<span class="m">Aucun événement</span>';
     for(const e of dayEvs){
       const meta = [e.location, e.teachers].filter(Boolean).map(esc).join(", ");
       html += `<button class="item ${isExam(e)?"exam":""} ${e.hidden?"hidden":""}" data-id="${e.id}" style="--c:var(--${e.cat})">
         <span class="h">${hm(e.s)}<small>${hm(e.e)}</small></span><span class="bar"></span>
         <span><span class="t">${esc(cleanTitle(e.title))}</span>${meta?`<br><span class="m">${meta}</span>`:""}</span></button>`;
     }
-    html += `</div></section>`;
+    html += `<div><button type="button" class="btn" data-add-day="${k}" aria-label="Ajouter un créneau le ${fmtLong.format(d)}">+ Ajouter un créneau</button></div></div></section>`;
   }
   $("#board").innerHTML = html + `</div>`;
 }
@@ -428,6 +425,8 @@ function exportIcs(){
 $("#board").addEventListener("click", ev => {
   const b = ev.target.closest("[data-id]");
   if(b){ const e = events.find(x => x.id===b.dataset.id); if(e) openDetail(e); return; }
+  const addDay = ev.target.closest("[data-add-day]");
+  if(addDay){ openForm(null,{s:new Date(addDay.dataset.addDay+"T09:00")}); return; }
   const col = ev.target.closest(".col");
   if(col){
     const H = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hour"));
