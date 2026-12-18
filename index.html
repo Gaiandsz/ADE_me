@@ -167,6 +167,11 @@ dialog::backdrop{background:rgba(23,33,43,.35)}
     </div>
   </header>
 
+  <details id="review" hidden style="margin:12px 0"><summary style="cursor:pointer">Bilan de la semaine</summary>
+    <p id="counts"></p><small>Suivi sur ce navigateur uniquement. Un blanc reste inconnu.</small>
+    <button class="btn" id="copyReview">Copier le bilan</button>
+    <textarea id="copyFallback" readonly hidden aria-label="Bilan à copier"></textarea>
+  </details>
   <main class="board" id="board" aria-live="polite"></main>
 
   <footer>
@@ -238,6 +243,28 @@ async function loadSync(){
 function visible(){ return events.filter(e => showHidden || !e.hidden); }
 function weekEvents(){ const end = addDays(weekStart,7); return visible().filter(e => e.s < end && e.e > weekStart); }
 
+const tracked=e=>e.source==="manual" && /^(Révisions|Routine)\s*·/i.test(e.title);
+const labels={done:"Fait",short:"Version courte",skip:"Passé"};
+function mark(e){
+  try{const v=localStorage.getItem("me4.check."+e.id);return Object.hasOwn(labels,v)?v:""}catch{return ""}
+}
+function caption(e){
+  const v=tracked(e)&&mark(e);
+  return esc((v?labels[v]+" · ":"")+cleanTitle(e.title));
+}
+function report(){
+  const rows=weekEvents().filter(e=>tracked(e)&&!e.hidden);
+  $("#review").hidden=!rows.length;
+  $("#copyFallback").hidden=true;
+  const states=rows.map(mark),count=k=>states.filter(v=>v===k).length;
+  $("#counts").textContent="Fait ("+count("done")+") · Version courte ("+count("short")+") · Passé ("+count("skip")+") · Sans retour ("+count("")+")";
+  return [$("#range").textContent,$("#counts").textContent,...rows.map((e,i)=>dayKey(e.s)+" "+hm(e.s)+" "+e.title+" — "+(labels[states[i]]||"sans retour"))].join("\n");
+}
+$("#copyReview").onclick=async()=>{
+  const text=report();
+  try{await navigator.clipboard.writeText(text);toast("Bilan copié")}
+  catch{const box=$("#copyFallback");box.value=text;box.hidden=false;box.select()}
+};
 function render(){
   const end = addDays(weekStart,6);
   const sameMonth = weekStart.getMonth()===end.getMonth();
@@ -255,6 +282,7 @@ function render(){
   $("#vList").setAttribute("aria-pressed", view==="list");
   view==="week" ? renderWeek() : renderList();
   renderLegend();
+  report();
 }
 
 function renderLegend(){
@@ -296,7 +324,7 @@ function renderWeek(){
       const h = Math.max(22, (e.e-e.s)/3600000*H - 3);
       const w = 100/e._lanes;
       html += `<button class="ev ${isExam(e)?"exam":""} ${e.hidden?"hidden":""}" data-id="${e.id}" style="--c:var(--${e.cat});top:${top+1}px;height:${h}px;left:calc(${w*e._lane}% + 3px);width:calc(${w}% - 6px)">
-        <span class="t">${esc(cleanTitle(e.title))}</span><span class="m">${hm(e.s)}–${hm(e.e)}</span>${e.location?`<span class="m">${esc(e.location)}</span>`:""}</button>`;
+        <span class="t">${caption(e)}</span><span class="m">${hm(e.s)}–${hm(e.e)}</span>${e.location?`<span class="m">${esc(e.location)}</span>`:""}</button>`;
     }
     html += `</div>`;
   }
@@ -317,7 +345,7 @@ function renderList(){
       const meta = [e.location, e.teachers].filter(Boolean).map(esc).join(", ");
       html += `<button class="item ${isExam(e)?"exam":""} ${e.hidden?"hidden":""}" data-id="${e.id}" style="--c:var(--${e.cat})">
         <span class="h">${hm(e.s)}<small>${hm(e.e)}</small></span><span class="bar"></span>
-        <span><span class="t">${esc(cleanTitle(e.title))}</span>${meta?`<br><span class="m">${meta}</span>`:""}</span></button>`;
+        <span><span class="t">${caption(e)}</span>${meta?`<br><span class="m">${meta}</span>`:""}</span></button>`;
     }
     html += `<div><button type="button" class="btn" data-add-day="${k}" aria-label="Ajouter un créneau le ${fmtLong.format(d)}">+ Ajouter un créneau</button></div></div></section>`;
   }
@@ -337,6 +365,10 @@ function openDetail(e){
       ${e.teachers?`<dt>Profs</dt><dd>${esc(e.teachers)}</dd>`:""}
       ${e.notes?`<dt>Notes</dt><dd>${esc(e.notes)}</dd>`:""}
     </dl>
+    ${tracked(e)?`<p class="src">Mon suivi · uniquement sur ce navigateur</p>
+    <div class="actions" style="justify-content:flex-start;margin-bottom:16px">
+    ${Object.entries(labels).map(([v,label])=>`<button class="btn ${mark(e)===v?"primary":""}" aria-pressed="${mark(e)===v}" data-act="check" data-value="${v}">${label}</button>`).join("")}
+    <button class="btn" data-act="move">Décaler</button></div>`:""}
     <div class="actions">
       ${ade ? `<button class="btn danger" data-act="hide">${e.hidden?"Réafficher":"Masquer ce créneau"}</button>`
             : `<button class="btn danger" data-act="del">Supprimer</button>`}
@@ -348,6 +380,33 @@ function openDetail(e){
     if(ev.target===dlg) return dlg.close();
     const act = ev.target.closest("[data-act]")?.dataset.act; if(!act) return;
     if(act==="close") dlg.close();
+    if(act==="check"){
+      const k="me4.check."+e.id,v=ev.target.closest("[data-value]").dataset.value;
+      try{if(mark(e)===v)localStorage.removeItem(k);else localStorage.setItem(k,v)}
+      catch{return toast("Suivi indisponible sur ce navigateur")}
+      dlg.close();render();return;
+    }
+    if(act==="move"){
+      openForm(e);
+      const f=dlg.querySelector("form"), duration=e.e-e.s;
+      const suggest=document.createElement("button");
+      suggest.type="button";suggest.className="btn";suggest.textContent="Proposer le prochain créneau libre";
+      f.querySelector(".row").after(suggest);
+      let cursor=new Date(Math.max(Date.now(),+e.e));
+      cursor.setMinutes(Math.ceil(cursor.getMinutes()/15)*15,0,0);
+      suggest.onclick=()=>{
+        for(let i=0;i<7*96;i++){
+          const start=new Date(cursor),end=new Date(+start+duration);
+          cursor.setMinutes(cursor.getMinutes()+15);
+          if(start.getHours()<8||end.getDate()!==start.getDate()||end.getHours()>20||(end.getHours()===20&&end.getMinutes()))continue;
+          if(events.some(x=>!x.hidden&&x.id!==e.id&&x.s<end&&x.e>start))continue;
+          f.elements.date.value=dayKey(start);f.elements.start.value=timeVal(start);f.elements.end.value=timeVal(end);
+          cursor=end;return;
+        }
+        suggest.textContent="Aucune place trouvée sur 7 jours · choisir manuellement";
+      };
+      f.elements.date.focus();return;
+    }
     if(act==="edit") openForm(e);
     if(act==="hide"){ const {error}=await sb.from("events").update({hidden:!e.hidden}).eq("id",e.id); dlg.close(); toast(error?"Échec, réessaie.":e.hidden?"Créneau réaffiché":"Créneau masqué. Coche « Voir les masqués » pour le retrouver."); load(); }
     if(act==="del"){ if(!confirmDel(ev.target)) return; const {error}=await sb.from("events").delete().eq("id",e.id); dlg.close(); toast(error?"Échec, réessaie.":"Événement supprimé"); load(); }
@@ -387,13 +446,16 @@ function openForm(e, preset){
       const start = new Date(`${fd.get("date")}T${fd.get("start")}`), end = new Date(`${fd.get("date")}T${fd.get("end")}`);
       if(!title){ err.hidden=false; err.textContent="Donne un titre à l'événement."; return; }
       if(isNaN(start)||isNaN(end)||end<=start){ err.hidden=false; err.textContent="L'heure de fin doit être après l'heure de début."; return; }
+      if(e && tracked(e) && (+start!==+e.s || +end!==+e.e) && events.some(x=>!x.hidden&&x.id!==e.id&&x.s<end&&x.e>start)){
+        err.hidden=false;err.textContent="Un événement occupe déjà ce créneau.";return;
+      }
       row = {title, start_at:start.toISOString(), end_at:end.toISOString(), location:fd.get("location").trim()||null, notes:fd.get("notes").trim()||null};
     }
     const q = e ? sb.from("events").update(row).eq("id",e.id) : sb.from("events").insert({...row, source:"manual"});
     const {error} = await q;
     if(error){ err.hidden=false; err.textContent="Enregistrement impossible. Vérifie ta connexion et réessaie."; return; }
     dlg.close(); toast(e?"Modifications enregistrées":"Événement ajouté");
-    if(!e) weekStart = mondayOf(new Date(row.start_at));
+    if(row.start_at) weekStart = mondayOf(new Date(row.start_at));
     load();
   };
   if(!dlg.open) dlg.showModal();
